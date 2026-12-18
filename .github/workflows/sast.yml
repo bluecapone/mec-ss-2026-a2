@@ -29,8 +29,8 @@ jobs:
         run: |
           semgrep scan \
             --config p/python --config p/flask --config p/owasp-top-ten \
-            --sarif --output semgrep.sarif \
-            --json --output semgrep.json \
+            --sarif-output=semgrep.sarif \
+            --json-output=semgrep.json \
             python/ || true
       - name: Upload Semgrep SARIF
         uses: github/codeql-action/upload-sarif@v3
