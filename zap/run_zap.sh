@@ -1,28 +1,55 @@
 #!/bin/bash
 #
-# OWASP ZAP dynamic scan against the running app (http://localhost:8080).
-# Requires Docker and the app running (docker compose up).
+# Authenticated OWASP ZAP baseline + active scan of the running app
+# (docker compose up -d first). Uses the ZAP Automation Framework plan in
+# zap/plan.yaml. Reports are written to this folder.
 #
-# Baseline (passive) scan first, then a full active scan. Reports are written
-# to this folder.
+# - Logs in by script (password + TOTP) to get a Flask `session` cookie for the
+#   secure routes, and forges the `remember` cookie for the vulnerable routes.
+#   The plan injects `Cookie: remember=...; session=...` into every request.
+# - ZAP joins the compose network and scans http://web:5000 directly (the host
+#   port is bound to 127.0.0.1 only, so host.docker.internal cannot reach it).
 #
-set -e
-TARGET="http://host.docker.internal:8080"
-OUT="$(cd "$(dirname "$0")" && pwd)"
+# Env overrides: APP_URL (host-side URL for the login, default
+# http://localhost:8080), ZAP_TARGET, ZAP_NETWORK.
+#
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+APP_URL="${APP_URL:-http://localhost:8080}"
+ZAP_NETWORK="${ZAP_NETWORK:-$(docker inspect web --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}')}"
 
-echo "== ZAP baseline (passive) =="
-docker run --rm --add-host=host.docker.internal:host-gateway \
-  -v "$OUT":/zap/wrk/:rw \
-  ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
-  -t "$TARGET" -r zap-baseline-report.html -J zap-baseline.json || true
+export TARGET="${ZAP_TARGET:-http://web:5000}"
+COOKIE="$(python3 "$HERE/get_session.py" "$APP_URL")"
 
-echo "== ZAP full active scan =="
-# -I = do not fail on warnings. The active scan probes SQLi / XSS.
-docker run --rm --add-host=host.docker.internal:host-gateway \
-  -v "$OUT":/zap/wrk/:rw \
-  ghcr.io/zaproxy/zaproxy:stable zap-full-scan.py \
-  -t "$TARGET" -r zap-full-report.html -J zap-full.json -I || true
+# Replacer rule: set the Cookie header on EVERY request ZAP sends (spider,
+# passive, active). Session cookies are client-side signed, so nothing expires
+# server-side during the scan; get_session.py already checked they reach the
+# login-only pages.
+CFG=(-config "replacer.full_list(0).description=auth cookies"
+     -config "replacer.full_list(0).enabled=true"
+     -config "replacer.full_list(0).matchtype=REQ_HEADER"
+     -config "replacer.full_list(0).matchstr=Cookie"
+     -config "replacer.full_list(0).regex=false"
+     -config "replacer.full_list(0).replacement=$COOKIE")
 
-echo "Reports written to $OUT"
-echo "Tip: to reach the login-only pages, give ZAP the vulnerable 'remember'"
-echo "cookie (base64 of a username) and a valid secure session cookie."
+# Form Handler: valid numeric baselines for the Part 3 price fields.
+i=0
+for f in v_pricemin:10 v_pricemax:50 c_pricemin:10 c_pricemax:50; do
+  CFG+=(-config "formhandler.fields.field($i).fieldId=${f%%:*}"
+        -config "formhandler.fields.field($i).value=${f##*:}"
+        -config "formhandler.fields.field($i).enabled=true")
+  i=$((i + 1))
+done
+
+# --user root: in rootless Docker this maps to the invoking user, so the
+# reports in $HERE are owned by you. Exit code 2 = plan warnings only (the
+# spider seeds GET /part1_vulnerable and /part1_correct, which answer 401/405).
+rc=0
+docker run --rm --user root --network "$ZAP_NETWORK" \
+  -e TARGET \
+  -v "$HERE":/zap/wrk/:rw \
+  ghcr.io/zaproxy/zaproxy:stable \
+  zap.sh -cmd -silent -autorun /zap/wrk/plan.yaml "${CFG[@]}" || rc=$?
+[ "$rc" -le 2 ] || exit "$rc"
+
+echo "Reports written to $HERE (zap-baseline*.{html,json}, zap-full*.{html,json})"

@@ -1,0 +1,140 @@
+# ZAP Automation Framework plan: authenticated baseline + active scan of the
+# whole app. Run through zap/run_zap.sh, which sets TARGET (base URL of the app
+# as seen from the ZAP container) and injects the auth cookies into every ZAP
+# request via a replacer rule passed with -config (the AF replacer job does not
+# expand env vars in its replacement string).
+env:
+  contexts:
+    - name: ddss-a2
+      urls:
+        - ${TARGET}/
+        - ${TARGET}/part1.html
+        - ${TARGET}/part2.html
+        - ${TARGET}/part3.html
+        - ${TARGET}/register
+        - ${TARGET}/part1_vulnerable
+        - ${TARGET}/part1_correct
+        - ${TARGET}/part1_2fa
+        - ${TARGET}/part2_vulnerable
+        - ${TARGET}/part2_correct
+        - ${TARGET}/part3_vulnerable
+        - ${TARGET}/part3_correct
+      includePaths:
+        - "${TARGET}.*"
+      excludePaths:
+        # logout clears the session and deletes the remember cookie
+        - "${TARGET}/logout.*"
+  parameters:
+    failOnError: true
+    failOnWarning: false
+    progressToStdout: true
+
+jobs:
+  - type: passiveScan-config
+    parameters:
+      scanOnlyInScope: true
+
+  # Seed requests with VALID baseline values (numeric prices) so the active
+  # scanner starts from a well-formed search and mutates from there.
+  - type: requestor
+    requests:
+      - url: ${TARGET}/part1_vulnerable
+        method: POST
+        headers: ["Content-Type: application/x-www-form-urlencoded"]
+        data: v_username=alice&v_password=password123
+      - url: ${TARGET}/part1_vulnerable?v_username=alice&v_password=password123
+        method: GET
+      - url: ${TARGET}/part1_correct
+        method: POST
+        headers: ["Content-Type: application/x-www-form-urlencoded"]
+        data: c_username=alice&c_password=password123
+      - url: ${TARGET}/part1_2fa
+        method: POST
+        headers: ["Content-Type: application/x-www-form-urlencoded"]
+        data: c_totp=123456
+      - url: ${TARGET}/register
+        method: POST
+        headers: ["Content-Type: application/x-www-form-urlencoded"]
+        data: r_username=zapseed&r_password=Passw0rd123
+      - url: ${TARGET}/part2_vulnerable
+        method: GET
+      - url: ${TARGET}/part2_vulnerable
+        method: POST
+        headers: ["Content-Type: application/x-www-form-urlencoded"]
+        data: v_text=hello
+      - url: ${TARGET}/part2_correct
+        method: GET
+      - url: ${TARGET}/part2_correct
+        method: POST
+        headers: ["Content-Type: application/x-www-form-urlencoded"]
+        data: c_text=hello
+      - url: ${TARGET}/part3_vulnerable
+        method: POST
+        headers: ["Content-Type: application/x-www-form-urlencoded"]
+        data: v_name=perl&v_author=Larry&v_category_id=Programming&v_pricemin=10&v_pricemax=50&v_radio_match=all
+      - url: ${TARGET}/part3_vulnerable?v_name=perl&v_author=Larry&v_category_id=Programming&v_pricemin=10&v_pricemax=50&v_radio_match=all
+        method: GET
+      - url: ${TARGET}/part3_correct
+        method: POST
+        headers: ["Content-Type: application/x-www-form-urlencoded"]
+        data: c_name=perl&c_author=Larry&c_category_id=Programming&c_pricemin=10&c_pricemax=50&c_radio_match=all
+      - url: ${TARGET}/part3_correct?c_name=perl&c_author=Larry&c_category_id=Programming&c_pricemin=10&c_pricemax=50&c_radio_match=all
+        method: GET
+
+  - type: spider
+    parameters:
+      context: ddss-a2
+      maxDuration: 5
+      parseComments: true
+
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+
+  # ---- baseline (passive only) reports ----
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: /zap/wrk
+      reportFile: zap-baseline-report
+      reportTitle: ZAP baseline (passive), authenticated
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk
+      reportFile: zap-baseline
+      reportTitle: ZAP baseline (passive), authenticated
+
+  - type: activeScan
+    parameters:
+      context: ddss-a2
+      maxRuleDurationInMins: 5
+      maxScanDurationInMins: 40
+    policyDefinition:
+      defaultStrength: medium
+      defaultThreshold: medium
+      rules:
+        # SQL injection (generic + PostgreSQL), XSS (reflected, persistent, DOM)
+        - {id: 40018, strength: high, threshold: low}
+        - {id: 40022, strength: high, threshold: low}
+        - {id: 40012, strength: high, threshold: low}
+        - {id: 40014, strength: high, threshold: low}
+        - {id: 40026, strength: high, threshold: low}
+
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+
+  # ---- full (baseline + active) reports ----
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: /zap/wrk
+      reportFile: zap-full-report
+      reportTitle: ZAP full (passive + active), authenticated
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk
+      reportFile: zap-full
+      reportTitle: ZAP full (passive + active), authenticated
