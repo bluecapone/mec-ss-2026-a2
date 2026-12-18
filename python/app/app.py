@@ -23,6 +23,7 @@ and dynamic tools do not report; the exploit is in exploits/.
 import base64
 import logging
 import os
+import secrets
 
 from flask import (
     Flask,
@@ -48,7 +49,7 @@ app = Flask(__name__)
 # Signed-session secret. In a real deployment this comes from a secret manager,
 # never from source control; here it is read from the environment with a
 # dev-only fallback so the container runs out of the box.
-app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-only-change-me")
+app.secret_key = os.environ.get("FLASK_SECRET_KEY") or secrets.token_hex(32)
 
 logger = logging.getLogger("logger")
 
@@ -167,6 +168,9 @@ def part1_vulnerable():
 def part1_correct():
     username = request.form.get("c_username", "")
     password = request.form.get("c_password", "")
+    if "\x00" in username:  # psycopg2 raises ValueError on NUL bytes -> would be a 500
+        return render_template("message.html",
+                               title="Login", msg="Invalid credentials."), 401
 
     conn = get_db()
     cur = conn.cursor()
@@ -309,6 +313,10 @@ def part2_correct():
     cur = conn.cursor()
     if request.method == "POST":
         text = request.form.get("c_text", "")
+        if "\x00" in text or len(text) > 256:  # column is VARCHAR(256); NUL breaks psycopg2
+            conn.close()
+            return render_template("message.html", title="Message",
+                                   msg="Invalid message."), 400
         # SECURE: parameterized INSERT.
         cur.execute(
             "INSERT INTO messages (author, message) VALUES (%s, %s)",
@@ -400,6 +408,9 @@ def part3_correct():
     pmin = src.get("c_pricemin", "")
     pmax = src.get("c_pricemax", "")
     match = src.get("c_radio_match", "all")
+    if "\x00" in name + author + category + pmin + pmax:  # NUL -> psycopg2 ValueError (500)
+        return render_template("message.html", title="Search",
+                               msg="Invalid input."), 400
 
     clauses, params = [], []
     if name:
@@ -459,4 +470,4 @@ def demo():
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.DEBUG)
-    app.run(host="0.0.0.0", port=5000, debug=True, threaded=True)
+    app.run(host="0.0.0.0", port=5000, debug=os.environ.get("FLASK_DEBUG") == "1", threaded=True)
