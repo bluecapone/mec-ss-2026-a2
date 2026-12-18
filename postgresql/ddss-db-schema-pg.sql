@@ -1,35 +1,28 @@
--- 
--- 
+--
 --    =========================================
 --    Design and Development of Secure Software
---    ============= MSI 2019/2020 =============
 --    ======== Practical Assignment #2 ========
 --    =========================================
+--    Adapted by: Simao Ribeiro (2026182950)
+--    Change vs starter: added users.totp_secret (for the 2FA challenge)
+--    and a seeded secure demo user.
 --
---      Department of Informatics Engineering
---              University of Coimbra          
---   
---          Nuno Antunes <nmsa@dei.uc.pt>
---          João Antunes <jcfa@dei.uc.pt>
---          Marco Vieira <mvieira@dei.uc.pt>
--- 
--- 
 
 DROP TABLE IF EXISTS users;
 DROP TABLE IF EXISTS messages;
 DROP TABLE IF EXISTS books;
 
 CREATE TABLE users (
-    username    VARCHAR( 32)    primary key,
-    password    VARCHAR(512)    NOT NULL,
-    salt        VARCHAR(512)    NOT NULL
+    username     VARCHAR(32)  PRIMARY KEY,
+    password     VARCHAR(512) NOT NULL,   -- pbkdf2_sha256$iters$salt$hash
+    salt         VARCHAR(512) NOT NULL,
+    totp_secret  VARCHAR(64)              -- base32 TOTP secret (nullable)
 );
-
 
 CREATE TABLE messages (
     message_id  SERIAL PRIMARY KEY,
-    author      VARCHAR( 16)   ,
-    message     VARCHAR(256)    NOT NULL
+    author      VARCHAR(16),
+    message     VARCHAR(256) NOT NULL
 );
 
 CREATE TABLE books (
@@ -45,51 +38,33 @@ CREATE TABLE books (
     recomendation   INTEGER
 );
 
-
+-- Seeded secure demo user: alice / password123, TOTP secret below.
+-- (password column = pbkdf2_sha256$200000$<salt>$<hash>)
+INSERT INTO users (username, password, salt, totp_secret) VALUES (
+  'alice',
+  'pbkdf2_sha256$200000$a1b2c3d4e5f60718293a4b5c6d7e8f90$4f95e07dadbb2b584ac863acb53af93dc4a449e3fb203477302b3d787ad8f74c',
+  'a1b2c3d4e5f60718293a4b5c6d7e8f90',
+  'MRSW23ZNONSWKZBNORXXI4BBEE'
+);
 
 -- Default data for messages
-insert into messages (author, message)
-          values ('Vulnerable', 'Hi! I wrote this message using Vulnerable Form.');
-
-insert into messages (author, message)
-          values ('Correct', 'OMG! This form is so correct!!!');
-
-insert into messages (author, message)
-          values ('Vulnerable', 'Oh really?');
-
-
-
-
+INSERT INTO messages (author, message) VALUES ('Vulnerable', 'Hi! I wrote this message using Vulnerable Form.');
+INSERT INTO messages (author, message) VALUES ('Correct', 'OMG! This form is so correct!!!');
+INSERT INTO messages (author, message) VALUES ('Vulnerable', 'Oh really?');
 
 -- Default data for books
-
-insert into books (title, authors, category, price, book_date, keywords, notes, recomendation,
-                   description)
-       values('Web Database Development : Step by Step', 'Jim Buyens', 'Databases',  39.99, '2007-01-01 12:00:00', 'Web; persistence; sql', 'This is a very nice book.', 10,
-            'As Web sites continue to grow in complexity and in the volume of data they must present, databases increasingly drive their content. WEB DATABASE DEVELOPMENT FUNDAMENTALS is ideal for the beginning-to-intermediate Web developer, departmental power user, or entrepreneur who wants to step up to a database-driven Web site-without buying several in-depth guides to the different technologies involved. This book uses the clear Microsoft(r) Step by Step tutorial method to familiarize developers with the technologies for building smart Web sites that present data more easily. ');
-
-
-insert into books (title, authors, category, price, book_date, keywords, notes, recomendation,
-                   description)
-       values('Programming Perl (3rd Edition)', 'Larry Wall, Tom Christiansen, Jon Orwant', 'Programming',  39.96, '2009-12-01 12:00:00', 'Perrl; scripts; code', 'This is a very nice book.', 9, 
-            'Perl is a powerful programming language that has grown in popularity since it first appeared in 1988. The first edition of this book, Programming Perl, hit the shelves in 1990, and was quickly adopted as the undisputed bible of the language. Since then, Perl has grown with the times, and so has this book.
-Programming Perl is not just a book about Perl. It is also a unique introduction to the language and its culture, as you might expect only from its authors. Larry Wall is the inventor of Perl, and provides a unique perspective on the evolution of Perl and its future direction. Tom Christiansen was one of the first champions of the language, and lives and breathes the complexities of Perl internals as few other mortals do. Jon Orwant is the editor of The Perl Journal, which has brought together the Perl community as a common forum for new developments in Perl.');
-
-
-insert into books (title, authors, category, price, book_date, keywords, notes, recomendation,
-                   description)
-       values('Perl and CGI for the World Wide Web: Visual QuickStart Guide', 'Elizabeth Castro', 'Programming',  15.19, '2009-06-01 12:00:00', 'Perral; scripts; code', 'This is a very nice book.', 18, 
-            'Taking a visual approach, this guide uses ample screen stills to explain the basic components of Perl, and show how to install and customize existing CGI scripts to build interactivity into Web sites.');
-
-
-insert into books (title, authors, category, price, book_date, keywords, notes, recomendation,
-                   description)
-       values('Teach Yourself ColdFusion in 21 Days (Teach Yourself -- 21 Days)', 'Charles Mohnike', 'HTML & Web design',  31.99, '2009-06-01 12:00:00', 'Client; scripts; code', 'This is a meager book.', 1, 
-            'Sams Teach Yourself ColdFusion in 21 Days quickly empowers you to create your own dynamic database-driven Web applications using Allaire''s ColdFusion. Using client-proven methods, and the success of his popular ColdFusion tutorial for Wired, expert author Charles Mohnike provides you with an understanding of the ColdFusion Server and guides you through the use of the ColdFusion Studio, enabling you to create your own ColdFusion applications quickly and easily. Topics such as installing and configuring the ColdFusion Server, working with the ColdFusion Studio, working with SQL, optimizing your datasource, understanding templates and ColdFusion Markup Language (CFML), using ColdFusion tags, manipulating data, creating e-commerce solutions with ColdFusion, and debugging ColdFusion applications.');
-
-
-
-insert into books (title, authors, category, price, book_date, keywords, notes, recomendation,
-                   description)
-       values('ColdFusion Fast & Easy Web Development', 'T. C., III Bradley', 'HTML & Web design',  31.99, '2009-06-01 12:00:00', 'Cold; scripts; code', 'This is a meager book.', 1, 
-            'Allaires ColdFusion is a powerful solution for developers wanting to build secure, scalable, and manageable Web applications. ColdFusion Fast & Easy Web Development takes a visual approach to learning this Web application server. It combines easy-to-understand instructions and real screen shots for a truly unique learning experience. This book covers topics from ColdFusion basics to retrieving data to building dynamic queries and applications with ColdFusion. The innovative, visual approach of the Fast & Easy Web Development series provides a perfect format for programmers of all levels.');
+INSERT INTO books (title, authors, category, price, book_date, keywords, notes, recomendation, description)
+  VALUES ('Web Database Development : Step by Step', 'Jim Buyens', 'Databases', 39.99, '2007-01-01', 'Web; persistence; sql', 'This is a very nice book.', 10,
+          'Databases increasingly drive web content. A clear step-by-step tutorial for building data-driven web sites.');
+INSERT INTO books (title, authors, category, price, book_date, keywords, notes, recomendation, description)
+  VALUES ('Programming Perl (3rd Edition)', 'Larry Wall, Tom Christiansen, Jon Orwant', 'Programming', 39.96, '2009-12-01', 'Perl; scripts; code', 'This is a very nice book.', 9,
+          'The undisputed bible of the Perl language, by its inventor and champions.');
+INSERT INTO books (title, authors, category, price, book_date, keywords, notes, recomendation, description)
+  VALUES ('Perl and CGI for the World Wide Web: Visual QuickStart Guide', 'Elizabeth Castro', 'Programming', 15.19, '2009-06-01', 'Perl; scripts; code', 'This is a very nice book.', 18,
+          'A visual guide to installing and customizing CGI scripts for interactive web sites.');
+INSERT INTO books (title, authors, category, price, book_date, keywords, notes, recomendation, description)
+  VALUES ('Teach Yourself ColdFusion in 21 Days', 'Charles Mohnike', 'HTML & Web design', 31.99, '2009-06-01', 'Client; scripts; code', 'This is a meager book.', 1,
+          'Create dynamic database-driven web applications with ColdFusion.');
+INSERT INTO books (title, authors, category, price, book_date, keywords, notes, recomendation, description)
+  VALUES ('ColdFusion Fast & Easy Web Development', 'T. C. Bradley III', 'HTML & Web design', 31.99, '2009-06-01', 'Cold; scripts; code', 'This is a meager book.', 1,
+          'A visual approach to the ColdFusion web application server.');
