@@ -13,7 +13,6 @@ services:
     container_name: web
     environment:
       DB_HOST: db
-      FLASK_SECRET_KEY: "change-me-in-production"
     volumes:
       - "./python/app:/app"
     expose:
