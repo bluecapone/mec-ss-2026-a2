@@ -1,59 +1,66 @@
-# MEC SS - Assignment 2
+# Secure Software - Practical Assignment #2
 
-The code and resources available in this repository are to be used in the scope of the _SS_ course.
+**Secure Coding and Vulnerability Detection**
 
-**Important:** these sources are merely suggestions of implementations.
-You should modify everything you deem as necessary and be responsible for all the content that is delivered.
+- **Student:** Simão Ribeiro
+- **Number:** 2026182950
+- **Mode:** individual
+- **Stack:** Python 3.12 / Flask, PostgreSQL (Docker)
+- **Detection tools:** Semgrep + Bandit (static, in CI) and OWASP ZAP (dynamic)
 
-The main purpose of this repository is to provide help with the initial setup of the applications that must be developed for the assignment. In particular, all the projects available are totally automated to be easily deployed in third-party setups with the help of a tool (in this case docker or maven, depending on the project).
+## Layout
 
-_The contents of this repository do not replace the proper reading of the assignment description._
+```
+.
+├── docker-compose.yml           # db + web
+├── .github/workflows/sast.yml   # Semgrep + Bandit on every push (DevSecOps)
+├── postgresql/                  # DB image + schema + seed data
+├── python/                      # Flask image
+│   └── app/                     # app.py, db.py, security.py, templates/
+├── exploits/                    # PoC scripts
+└── report/                      # the written report
+```
 
-## Overview of the Contents
+## Build and run
 
-In this repository you will find the supporting resources for Assignment 2 of MEC-SS 2026/2027.
+Requires Docker.
 
-- [**`PostgreSQL`**](postgresql) - Database ready to run in a docker container with or without the help of the docker-compose tool;
-- [**`Python`**](python) - Source code of web application template in python with Docker container configured. Ready to run in docker-compose with PostgreSQL
-  - [`app/`](python/app) folder is mounted to allow developing with container running
-- [**`Java`**](java) - Source code of web application template in java/spark with Docker container configured. Ready to run in docker-compose with PostgreSQL or in your favorite IDE.
-- [**`NodeJS`**](nodejs) - Source code of web application template in nodejs with Docker container configured. Ready to run in docker-compose with PostgreSQL
-  - [`src/`](nodejs/src) folder is mounted for developing with container running
-- [**`php`**](php) - Source code of web application template in php with Docker container configured. Ready to run in docker-compose with PostgreSQL
-  - [`htdocs/`](php/htdocs) folder is mounted for developing with container running
-- [**`interfaces`**](interfaces) - the html interfaces mentioned in the assignment description. Necessary html interfaces in case other language/framework is adopted.
-- [**`docker-compose`**](.) - Files that start the demo Python, Java, NodeJS and php applications together with a PostgreSQL database;
+```sh
+docker compose up --build
+```
 
-## Requirements
+- Web app: http://localhost:8080
+- PostgreSQL: internal only (reachable by `web` as `db:5432`; not published on the host). To inspect it: `docker compose exec db psql -U ddss-database-assignment-2`
 
-To execute this project it is required to have installed:
+The database is seeded with a secure demo user:
 
-- `docker`
-- `docker-compose`
-- `maven` only if you opt for the [java](java) option
+- username `alice`, password `password123`
+- TOTP secret `MRSW23ZNONSWKZBNORXXI4BBEE` (add it to an authenticator app to log in through the secure form)
 
-## Development
+Create more secure users at http://localhost:8080/register (the page shows the TOTP secret / otpauth URI to enrol).
 
-You should select one of the options or add your own.
-Then you just need to develop inside the folder and run the script (e.g. [`./docker-compose-php-psql.sh`](docker-compose-php-psql.sh)) to have both the server and the database running.
+## The three features (each vulnerable + secure)
 
-[`Python`](python), [`php`](php) and [`NodeJS`](nodejs) allow you to be developing while the containers are running, and the sources are continuously being integrated.
+| Feature | Vulnerable route | Secure route | Main flaw demonstrated |
+|---|---|---|---|
+| 1.1 Authentication | `/part1_vulnerable` | `/part1_correct` (+`/part1_2fa`) | SQLi auth bypass, user enumeration, forgeable cookie vs parameterized query + PBKDF2 + TOTP |
+| 1.2 Stored message | `/part2_vulnerable` | `/part2_correct` | stored XSS + 2nd-order SQLi vs autoescaping + parameterized insert + CSP |
+| 1.3 Book search | `/part3_vulnerable` | `/part3_correct` | SQLi in a built WHERE vs placeholder query builder + type validation |
 
-In the case of [`Java`](java) we suggest that you have the container of the database running and you develop from your favourite IDE. 
-Only for delivery you need the code to be working inside the `docker` image.
-All IDEs support `maven`, and if your program works with `maven` it should be OK. Ask for the help of the professors if you face difficulties. 
+Parts 2 and 3 require a login first (use Part 1).
 
+## Exploits (PoC)
 
-**Delete everything you are not planing to you in your assignment.**
+Run against a live instance:
 
-In `Linux` deployments you must confirm that you have `docker` installed and running, use the command `ps ax | grep dockerd` to check if `dockerd` is running, which is the process that manages containers.
-You should run your commands as superuser, and therefore you should prefix your `docker`/`docker-compose` commands with `sudo` (e.g. `sudo ./docker-compose-php-psql.sh`).
+```sh
+python3 exploits/exploit_sqli_login.py        # SQLi login bypass (tools detect this)
+python3 exploits/exploit_remember_cookie.py   # forgeable cookie (tools miss this)
+```
 
-## Web browser access
+## Detection
 
-After the required commands and having started the web application, they will available on your browser at:
+- **Static (CI):** GitHub Actions runs Semgrep (`p/python`, `p/flask`, `p/owasp-top-ten`) and Bandit on every push; findings are uploaded as artifacts and SARIF.
+- **Dynamic:** run OWASP ZAP (baseline then active scan) against http://localhost:8080. Tune the active scan to probe the numeric price fields in Part 3.
 
-- NodeJs version: http://localhost:8080;
-- Python version: http://localhost:8080;
-- PHP version: http://localhost:8080;
-- Java version: http://localhost:8080;
+See `report/A2_report_SimaoRibeiro.md` for the TP/FP/FN analysis and tool comparison.
