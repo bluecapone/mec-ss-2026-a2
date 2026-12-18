@@ -392,9 +392,10 @@ report and report SUCCESS.
   authenticated context (needed scripting, 3.1), noise (three SQL injection
   false positives on code that is parameterized, a "Buffer Overflow" label on
   database errors) and the absence of any view of logic flaws.
-- Coverage on the 15 vulnerable-side flaws is 3, 5 and 6 (plus 2 partial) for
-  Semgrep, Bandit and ZAP. At least one of the three tools fully detects 7 of 15 (rows 1, 2, 4, 10-13);
-  rows 3, 5, 7, 8, 9, 14 and 15 are found by none, and row 6 only indirectly. The false negatives are logic and
+- Coverage on the 16 vulnerable-side flaws is 3, 5 and 7 (plus 2 partial) for
+  Semgrep, Bandit and ZAP. At least one of the three tools fully detects 8 of 16
+  (rows 1, 2, 3a, 4, 10-13); rows 3, 5, 7, 8, 9, 14 and 15 are found by none,
+  and row 6 only indirectly. The false negatives are logic and
   information-handling flaws, and the false positives are mostly pattern
   matches on safe code (Bandit, Semgrep) or boolean differences on safe input
   (ZAP).
@@ -413,7 +414,8 @@ security code reviewer; list every vulnerability in vulnerable AND secure routes
 with CWE, severity, evidence, confidence". The result is 38 rows: 15 on the
 vulnerable routes, 10 on the secure routes, 13 app-wide.
 
-**What it found that the tools missed.** All 15 vulnerable-side flaws, including
+**What it found that the tools missed.** 15 of the 16 vulnerable-side flaws
+(all but the reflected XSS of row 3a), including
 the five that no tool reports (enumeration, forgeable cookie, `remember` cookie
 flags, password in the log, XSS through `UNION` output). On the secure side and
 app-wide: no rate limiting or lockout on password and TOTP attempts,
