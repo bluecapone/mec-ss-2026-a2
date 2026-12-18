@@ -274,7 +274,7 @@ def part2_vulnerable():
     cur = conn.cursor()
     if request.method == "POST":
         text = request.form.get("v_text", "")
-        # VULNERABLE: string-built INSERT -> stored (second-order) SQL injection.
+        # VULNERABLE: string-built INSERT -> SQL injection through the message text.
         try:
             cur.execute(
                 "INSERT INTO messages (author, message) "

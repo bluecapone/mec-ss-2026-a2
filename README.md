@@ -44,7 +44,7 @@ Create more secure users at http://localhost:8080/register (the page shows the T
 | Feature | Vulnerable route | Secure route | Main flaw demonstrated |
 |---|---|---|---|
 | 1.1 Authentication | `/part1_vulnerable` | `/part1_correct` (+`/part1_2fa`) | SQLi auth bypass, user enumeration, forgeable cookie vs parameterized query + PBKDF2 + TOTP |
-| 1.2 Stored message | `/part2_vulnerable` | `/part2_correct` | stored XSS + 2nd-order SQLi vs autoescaping + parameterized insert + CSP |
+| 1.2 Stored message | `/part2_vulnerable` | `/part2_correct` | stored XSS + SQLi in the INSERT vs autoescaping + parameterized insert + CSP |
 | 1.3 Book search | `/part3_vulnerable` | `/part3_correct` | SQLi in a built WHERE vs placeholder query builder + type validation |
 
 Parts 2 and 3 require a login first (use Part 1).
