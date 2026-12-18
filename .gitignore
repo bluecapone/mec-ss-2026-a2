@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+python/app/logs/
+*.log
+semgrep.sarif
+semgrep.json
+bandit.json
+zap-report.*
+.DS_Store
