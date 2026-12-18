@@ -1,0 +1,53 @@
+# LLM security review
+
+- Model: claude-sonnet-5-5 (Anthropic), run as a coding agent.
+- Date: 2026-12-18
+- Approach: manual read-through of `python/app/{app,db,security}.py`, all `python/app/templates/*.html`, `docker-compose.yml`, `python/Dockerfile`, `postgresql/Dockerfile` and `requirements.txt`, taken from commit 2d03680 (`git show HEAD:<path>`), with no scanner output used. Prompt: "act as a security code reviewer; list every vulnerability in vulnerable AND secure routes with CWE, severity, evidence, confidence".
+- Limits: static reading only, nothing executed or exploited. `postgresql/ddss-db-schema-pg.sql` and the seed data were NOT reviewed, so claims about stored passwords are inferred from the code. Line numbers refer to commit 2d03680.
+
+| # | route / function | file:line | vulnerability (CWE) | severity | evidence | confidence |
+|---|---|---|---|---|---|---|
+| 1 | /part1_vulnerable `part1_vulnerable` | app.py:126-133 | SQL injection, auth bypass (CWE-89) | Critical | `"... username = '%s' AND password = '%s'" % (username, password)`; `admin' --` bypasses the password | High |
+| 2 | /part1_vulnerable | app.py:155-157 | SQL injection in the username-existence query (CWE-89) | High | `"SELECT 1 FROM users WHERE username = '%s'" % username` | High |
+| 3 | /part1_vulnerable | app.py:153-163 | User enumeration oracle (CWE-204) | Medium | "Wrong password for user" vs "Unknown username" | High |
+| 4 | /part1_vulnerable | app.py:116-117 | Credentials accepted via GET query string, ending up in URLs and logs (CWE-598) | Medium | `request.args.get("v_password")` when method is GET | High |
+| 5 | /part1_vulnerable | app.py:130 | Password written to the log (CWE-532) | Medium | `logger.info("... query: %s", query)` logs the query with the password in it | High |
+| 6 | /part1_vulnerable, /part2_vulnerable, /part3_vulnerable | app.py:137, 283, 384 | Verbose DB error returned to the client (CWE-209) | Medium | `return "SQL error: %s" % exc, 500` | High |
+| 7 | /part1_vulnerable + `vuln_current_user` | app.py:64-76, 146-148 | Forgeable identity cookie: unsigned `remember` = base64(username) trusted for authentication (CWE-565, CWE-287/CWE-602) | Critical | `base64.b64decode(request.cookies["remember"])`; anyone can send `remember=YWRtaW4=`; exploited in exploits/exploit_remember_cookie.py | High |
+| 8 | /part1_vulnerable | app.py:146-148 | Remember cookie set without HttpOnly/Secure/SameSite (CWE-1004, CWE-614, CWE-1275). It is set on every successful login; the `v_remember` checkbox is never read | Medium | `resp.set_cookie("remember", ...)` with no flags | High |
+| 9 | /part1_vulnerable | app.py:126-129 | Vulnerable query compares the password column in plaintext (CWE-256/CWE-916). Inferred: the seed was not reviewed | Medium | `password = '%s'` compared directly | Medium |
+| 10 | /part2_vulnerable | app.py:276-278 | SQL injection, second-order via the stored message (CWE-89) | High | `"VALUES ('%s', '%s')" % (user[:16], text)`; `author` also comes from the forgeable cookie | High |
+| 11 | /part2_vulnerable | app.py:290-297 | Stored XSS (CWE-79) | High | `"<li><b>%s:</b> %s</li>" % (a, m)` joined into raw HTML, no escaping, no CSP | High |
+| 12 | /part3_vulnerable | app.py:359-375 | SQL injection in title/author/category and in the WHERE clause (CWE-89) | Critical | `"title ILIKE '%%%s%%'" % name`; `query = "SELECT %s FROM books WHERE %s ..."` | High |
+| 13 | /part3_vulnerable | app.py:367-370 | SQL injection in the numeric fields, with no quotes needed (CWE-89) | High | `"price >= %s" % pmin` | High |
+| 14 | /part3_vulnerable | app.py:386-388 | Reflected/stored XSS via DB values rendered unescaped, reachable through UNION injection (CWE-79) | Medium | `"<tr><td>%s</td></tr>" % (list(r),)` | Medium |
+| 15 | /part3_vulnerable | app.py:375 | Full query logged (CWE-532) | Low | `logger.info("part3_vulnerable query: %s", query)` | High |
+| 16 | /part1_correct `part1_correct` | app.py:191-196 | Users without a TOTP secret get a session with the password alone, so 2FA is skippable by choice of account (CWE-308) | Medium | the branch "user without 2FA configured: grant the session now". It depends on the seeded users having no TOTP, which I did not check | Medium |
+| 17 | /part1_correct | app.py:183-184 | Timing difference reveals whether a username exists: `verify_password` (200k PBKDF2) runs only when the row exists (CWE-208) | Low | `if row is None or not verify_password(...)` short-circuits | High |
+| 18 | /part1_correct, /part1_2fa, /register | app.py:167, 201, 227 | No rate limiting or lockout on password and TOTP attempts (CWE-307) | High | no limiter anywhere. A 6-digit TOTP with `valid_window=1` is brute-forceable once the password is known | High |
+| 19 | /part1_2fa `part1_2fa` + `verify_totp` | app.py:209-221; security.py:49-53 | Accepted TOTP codes can be replayed within the window; no used-code tracking (CWE-294) | Low | `pyotp.TOTP(secret).verify(code, valid_window=1)` and no counter stored | Medium |
+| 20 | /register `register` | app.py:249-254 | Account enumeration via "Username already exists" (409) (CWE-204); every exception is mapped to that message | Low | `error="Username already exists."` | High |
+| 21 | /register | app.py:231-245 | No password policy or length cap: empty-string checks only, and a very long password costs 200k-iteration PBKDF2 work per request (CWE-521, CWE-400) | Low | only `if not username or not password` | High |
+| 22 | /register + DB | app.py:243-246 | TOTP secret stored in plaintext in the DB (CWE-312) | Low | the `totp_secret` column receives `secret` as-is | High |
+| 23 | /register | templates/register.html; app.py:256-257 | The TOTP secret and otpauth URI are shown in the HTTP response; nothing forces TLS, so they cross the wire in clear text (CWE-319) | Low | `{{ secret }}`, `{{ otpauth }}` over http://:8080 | Medium |
+| 24 | /part2_correct `part2_correct` | app.py:313-317 | Parameterised INSERT, Jinja2 autoescape on `render_template_string` with a constant template. No injection or XSS found | Info | `VALUES (%s, %s)`; `{{ a }}` / `{{ m }}` | High |
+| 25 | /part3_correct `part3_correct` | app.py:404-433 | Parameterised, with numeric fields validated through `float()`. The Bandit B608 hit at line 428 looks like a false positive: the fragments are fixed strings and `op` comes from a constant tuple. One residue: the `%` and `_` wildcards typed by the user pass into ILIKE (CWE-943, minor) | Low | `params.append("%" + name + "%")`; `"price %s %%s" % op` | High |
+| 26 | all POST forms | templates/part1-3.html, register.html, twofa.html | No CSRF tokens; the session cookie has no explicit SameSite (CWE-352). Includes /part2_correct (stored message) and /logout via GET | Medium | forms contain no token; no Flask-WTF/CSRFProtect | High |
+| 27 | session cookie (secure routes) | app.py:51 | Session cookie lacks the explicit flags `SESSION_COOKIE_SECURE` and `SESSION_COOKIE_SAMESITE`; there is no lifetime/idle timeout. HttpOnly is Flask's default (CWE-614, CWE-1275, CWE-613) | Medium | no `app.config[...]` for the cookie | High |
+| 28 | whole app | app.py:51; docker-compose.yml:16 | Hard-coded default session signing key `dev-only-change-me`; compose sets `change-me-in-production`. Anyone with it can forge a `session["user"]` and bypass both password and 2FA on the "correct" side (CWE-798, CWE-321) | High | `os.environ.get("FLASK_SECRET_KEY", "dev-only-change-me")` | High |
+| 29 | whole app, Docker | app.py:462; python/Dockerfile:14; docker-compose.yml:20-22 | `debug=True` plus host `0.0.0.0`, run by `CMD ["python","app.py"]` and published on 8080: Werkzeug interactive debugger and tracebacks reachable from outside (CWE-489, CWE-94, CWE-215). The PIN protects the console but is a known weak spot | High | `app.run(host="0.0.0.0", port=5000, debug=True, threaded=True)` | High |
+| 30 | whole app | app.py (only line 333) | Security headers only on /part2_correct: CSP is absent on every other route; no X-Frame-Options (clickjacking, CWE-1021), no X-Content-Type-Options, no HSTS (CWE-693) | Medium | `resp.headers["Content-Security-Policy"]` appears once | High |
+| 31 | /demo `demo` | app.py:448-457 | Unauthenticated route that executes `SELECT * FROM <table>` on users/messages/books and returns row counts. Identifiers are fixed, so no injection, but it needs no login (CWE-306, CWE-200) | Low | `@app.route("/demo")`, no `secure_current_user()` check | High |
+| 32 | /logout | app.py:102-107 | Logout over GET is CSRF-able (CWE-352) | Info | `@app.route("/logout")` with the default GET method | High |
+| 33 | db.py | db.py:14-17 | Default DB credentials in source, in `docker-compose.yml:5-7`, in `postgresql/Dockerfile` ENV and so in an image layer (CWE-798); username and password are the same string | Medium | `"password": os.environ.get("DB_PASSWORD", "ddss-database-assignment-2")` | High |
+| 34 | db.py | db.py:24 | No `sslmode`: the DB connection is unencrypted (CWE-319). Internal compose network, so low impact | Low | `psycopg2.connect(**DB_CONFIG)` with no TLS option | Medium |
+| 35 | web container | python/Dockerfile | Runs as root (no `USER`), floating base `python:3.12-alpine3.18`; gcc and dev headers stay in the final image (CWE-250) | Medium | no `USER` line; `apk add ... gcc ... postgresql-dev` | High |
+| 36 | web container | docker-compose.yml:18 | Source tree bind-mounted into the container (`./python/app:/app`) while debug is on, which makes live code reload possible on the host files (CWE-668). Dev-only configuration | Low | `volumes: - ./python/app:/app` | Medium |
+| 37 | `hash_password` | security.py:18-19 | PBKDF2-HMAC-SHA256 at 200,000 iterations, below the current OWASP guidance (600,000). Salt and `hmac.compare_digest` are done correctly (CWE-916) | Low | `ITERATIONS = 200_000` | Medium |
+| 38 | dependencies | requirements.txt | Pinned versions (flask 3.0.2, psycopg2-binary 2.9.9, pyotp 2.9.0), not checked against known CVEs in this review. No `pip-audit` or SCA step in the CI workflow (CWE-1104) | Info | `flask==3.0.2` | Low |
+
+## Summary
+
+- Vulnerable routes: 15 rows (1-15); the intended flaws are found. The part 1 authentication-logic flaw (the forgeable cookie, row 7) is the one the static tools did not report.
+- "Correct" routes (16-23, 24-25): the injection and XSS fixes hold. The remaining weaknesses are in the authentication flow (no rate limiting, 2FA skippable for users without TOTP) and in the CSRF/session hardening.
+- App-wide (26-33): CSRF, cookie flags, weak/default secrets, debug mode in the container and missing security headers affect the "secure" routes too.
