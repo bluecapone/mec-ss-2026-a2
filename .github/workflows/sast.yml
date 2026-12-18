@@ -1,0 +1,64 @@
+name: SAST (DevSecOps)
+
+# Static Application Security Testing on every push / PR.
+# Two static analysers run here (Semgrep is the required one, Bandit is the
+# optional >2-tools extra). Findings are uploaded as artifacts and, for Semgrep,
+# as SARIF so they show up in the repository Security tab.
+
+on:
+  push:
+    branches: [ "**" ]
+  pull_request:
+    branches: [ "**" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Semgrep
+        # p/python, p/flask and p/owasp-top-ten cover SQLi / XSS / crypto.
+        run: |
+          semgrep scan \
+            --config p/python --config p/flask --config p/owasp-top-ten \
+            --sarif --output semgrep.sarif \
+            --json --output semgrep.json \
+            python/ || true
+      - name: Upload Semgrep SARIF
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: semgrep.sarif
+      - name: Upload Semgrep JSON artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: semgrep-findings
+          path: semgrep.json
+
+  bandit:
+    name: Bandit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Bandit
+        run: pip install bandit==1.7.9
+      - name: Run Bandit
+        run: bandit -r python/app -f json -o bandit.json || true
+      - name: Upload Bandit artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bandit-findings
+          path: bandit.json
