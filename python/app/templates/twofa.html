@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html>
+<head><title>DDSS PA2 - 2FA</title><meta charset="UTF-8"></head>
+<body>
+  <h1>Two-factor authentication</h1>
+  <p>Enter the 6-digit code from your authenticator app for <b>{{ username }}</b>.</p>
+  {% if error %}<p style="color:red">{{ error }}</p>{% endif %}
+  <form action="/part1_2fa" method="post">
+    <p>Code: <input type="text" name="c_totp" autocomplete="one-time-code"></p>
+    <p><button type="submit">Verify</button></p>
+  </form>
+</body>
+</html>
