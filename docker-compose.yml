@@ -19,6 +19,6 @@ services:
     expose:
       - "5000"
     ports:
-      - "8080:5000"
+      - "127.0.0.1:8080:5000"
     depends_on:
       - db

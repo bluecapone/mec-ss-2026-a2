@@ -61,6 +61,6 @@ python3 exploits/exploit_remember_cookie.py   # forgeable cookie (tools miss thi
 ## Detection
 
 - **Static (CI):** GitHub Actions runs Semgrep (`p/python`, `p/flask`, `p/owasp-top-ten`) and Bandit on every push; findings are uploaded as artifacts and SARIF.
-- **Dynamic:** run OWASP ZAP (baseline then active scan) against http://localhost:8080. Tune the active scan to probe the numeric price fields in Part 3.
+- **Dynamic:** with the stack up, run `zap/run_zap.sh` (needs Docker, `python3`). It logs in by script (password + TOTP) to get a session cookie, injects `remember` + `session` cookies into every ZAP request, and runs the Automation Framework plan `zap/plan.yaml` (authenticated baseline, then active scan; `/logout` excluded; valid numeric seeds for the Part 3 price fields). Reports: `zap/zap-baseline*.{html,json}` and `zap/zap-full*.{html,json}`.
 
 See `report/A2_report_SimaoRibeiro.md` for the TP/FP/FN analysis and tool comparison.
