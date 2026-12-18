@@ -416,8 +416,9 @@ vulnerable routes, 10 on the secure routes, 13 app-wide.
 
 **What it found that the tools missed.** 15 of the 16 vulnerable-side flaws
 (all but the reflected XSS of row 3a), including
-the five that no tool reports (enumeration, forgeable cookie, `remember` cookie
-flags, password in the log, XSS through `UNION` output). On the secure side and
+the seven that no tool reports (enumeration, password in the log, forgeable
+cookie, `remember` cookie flags, plaintext password comparison, XSS through
+`UNION` output, logged search query). On the secure side and
 app-wide: no rate limiting or lockout on password and TOTP attempts,
 replayable TOTP codes, a timing difference between existing and unknown users
 in `part1_correct`, the published default session key, default database
